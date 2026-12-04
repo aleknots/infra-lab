@@ -1,0 +1,86 @@
+---
+# Argo CD instalado pelo próprio k3s: tudo que for colocado em server/manifests é aplicado
+# automaticamente (e reaplicado se mudar). O chart Helm fica em server/static/charts e é
+# servido pela API do k3s, então o job do Helm não precisa sair para a internet.
+- name: Pasta de charts servida pelo k3s
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/static/charts
+    state: directory
+    mode: "0755"
+
+- name: Baixar o chart do Argo CD
+  ansible.builtin.get_url:
+    url: "https://github.com/argoproj/argo-helm/releases/download/argo-cd-{{ argocd_chart_versao }}/argo-cd-{{ argocd_chart_versao }}.tgz"
+    dest: "/var/lib/rancher/k3s/server/static/charts/argo-cd-{{ argocd_chart_versao }}.tgz"
+    mode: "0644"
+  environment: "{{ lab_env_proxy }}"
+
+- name: HelmChart do Argo CD (o k3s instala e atualiza sozinho)
+  ansible.builtin.template:
+    src: argocd-helmchart.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/argocd.yaml
+    mode: "0600"
+
+- name: Esperar o Argo CD subir (primeira vez baixa as imagens, demora alguns minutos)
+  ansible.builtin.command: kubectl -n argocd rollout status deploy/argocd-server deploy/argocd-repo-server --timeout=20s
+  register: argocd_pronto
+  until: argocd_pronto.rc == 0
+  # Até 20 min: atrás de proxy corporativo, a imagem do Argo CD (~200 MB) demora a baixar
+  retries: "{{ argocd_espera_tentativas }}"
+  delay: 10
+  changed_when: false
+
+# A senha do banco NÃO vai para o Git (o Argo CD aplicaria tudo que está lá, e o Git guarda
+# para sempre). O Ansible lê do cofre e cria o Secret direto no cluster; o Deployment, que
+# está no Git, só referencia o nome "app-db". Em empresa, quem faz isso é o External Secrets
+# Operator, sincronizando o cofre com o cluster sozinho (docs/08-segredos-e-cofre.md).
+- name: Namespace e Secret da aplicação (senha lida do cofre)
+  ansible.builtin.command: kubectl apply -f -
+  args:
+    stdin: "{{ argocd_app_segredo | to_nice_yaml }}"
+  vars:
+    argocd_app_segredo:
+      apiVersion: v1
+      kind: List
+      items:
+        - apiVersion: v1
+          kind: Namespace
+          metadata: { name: app }
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: app-db
+            namespace: app
+            labels: { origem: cofre-via-ansible }
+          type: Opaque
+          # "data" em base64, e não "stringData": com stringData o kubectl apply sempre
+          # responde "configured" e a tarefa nunca fica idempotente.
+          # Lembre: base64 é só codificação, não criptografia (gitops-lab, módulo 12).
+          data:
+            DB_USUARIO: "{{ mongodb_app_usuario | b64encode }}"
+            DB_SENHA: "{{ mongodb_app_senha | b64encode }}"
+  register: argocd_app_segredo_saida
+  changed_when: "'configured' in argocd_app_segredo_saida.stdout or 'created' in argocd_app_segredo_saida.stdout"
+  no_log: true
+
+- name: Application da stack 1 - GitOps, o Argo CD lê o Git do Gitea e aplica no cluster
+  ansible.builtin.template:
+    src: application.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/app-stack1.yaml
+    mode: "0600"
+
+- name: Senha inicial do admin do Argo CD
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    kubectl -n argocd get secret argocd-initial-admin-secret
+    -o jsonpath='{.data.password}' | base64 -d
+  args:
+    executable: /bin/bash
+  register: argocd_senha
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Como entrar no Argo CD
+  ansible.builtin.debug:
+    msg: "http://{{ argocd_dominio }}:8090  usuário admin  senha {{ argocd_senha.stdout | default('(veja o secret argocd-initial-admin-secret)') }}"

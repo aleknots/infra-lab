@@ -1,0 +1,9 @@
+---
+argocd_chart_versao: 10.11.6
+argocd_dominio: argocd.stack1.localhost
+argocd_nodeport: 30081
+# A Application que o Argo CD vai sincronizar (pasta no repositório do Gitea)
+argocd_app_caminho: apps/stack1-k8s
+argocd_app_revisao: main
+# Tentativas de 10 s esperando o Argo CD (120 = 20 min)
+argocd_espera_tentativas: 120

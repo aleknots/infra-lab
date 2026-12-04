@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+# Incluído pelo /etc/squid/squid.conf do pacote (include /etc/squid/conf.d/*.conf),
+# que é lido ANTES das regras padrão: as nossas regras de acesso valem primeiro.
+
+acl rede_lab src {{ squid_redes_permitidas | join(' ') }}
+acl liberados dstdomain "/etc/squid/dominios-liberados.txt"
+
+# Ordem importa: a primeira regra que casar decide.
+http_access deny !rede_lab
+http_access allow rede_lab liberados
+http_access deny all
+
+# Página de erro sem versão do Squid (o mesmo cuidado do Nginx e do Apache)
+httpd_suppress_version_string on
+via off
+forwarded_for delete
+
+# Sem cache em disco: é proxy de controle e auditoria, não de economia de banda
+cache deny all
+
+{% if lab_proxy %}
+# Rede da empresa: o Squid não sai direto, encadeia no proxy corporativo ("parent").
+cache_peer {{ (lab_proxy | urlsplit).hostname }} parent {{ (lab_proxy | urlsplit).port }} 0 no-query default
+never_direct allow all
+{% endif %}

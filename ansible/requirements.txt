@@ -1,0 +1,4 @@
+ansible-core==2.22.1
+ansible-lint>=26.1.0
+# cliente da API do Vault/OpenBao, usado pela coleção community.hashi_vault
+hvac==2.4.0

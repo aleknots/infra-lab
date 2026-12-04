@@ -1,0 +1,4 @@
+# Regras padrão do gitleaks, sem exceções: o lab não tem senha nenhuma no código
+# (todas ficam no cofre; veja docs/08-segredos-e-cofre.md).
+[extend]
+useDefault = true

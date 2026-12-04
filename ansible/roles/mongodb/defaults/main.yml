@@ -1,0 +1,5 @@
+---
+mongodb_versao: "8.0"
+# Rightsizing: por padrão o WiredTiger usa 50% da RAM - 1 GB. Numa VM pequena, limite.
+mongodb_cache_gb: 0.25
+mongodb_porta: 27017

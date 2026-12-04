@@ -1,0 +1,8 @@
+---
+nginx_dominio: stack1.localhost
+# Para onde o Nginx manda cada site (NodePorts do k3s)
+nginx_backend_app: "{{ lab_ip.s1_k8s }}:30080"
+nginx_backend_argocd: "{{ lab_ip.s1_k8s }}:30081"
+# Rate limit da app (por IP). A rajada absorve picos curtos sem negar nada.
+nginx_limite_por_segundo: 10
+nginx_limite_rajada: 20

@@ -1,0 +1,51 @@
+---
+# MariaDB numa VM. O root do banco NÃO tem senha de rede: no Ubuntu ele entra pelo
+# socket local (unix_socket), ou seja, só quem já é root na VM administra o banco.
+- name: Instalar o MariaDB e o driver Python (usado pelos módulos community.mysql)
+  ansible.builtin.apt:
+    name: [mariadb-server, python3-pymysql]
+    state: present
+
+- name: Configuração do lab (escutar na rede e caber numa VM pequena)
+  ansible.builtin.template:
+    src: 60-lab.cnf.j2
+    dest: /etc/mysql/mariadb.conf.d/60-lab.cnf
+    mode: "0644"
+  notify: Reiniciar mariadb
+
+- name: MariaDB ligado no boot
+  ansible.builtin.service:
+    name: mariadb
+    state: started
+    enabled: true
+
+- name: Aplicar a configuração agora
+  ansible.builtin.meta: flush_handlers
+
+- name: Banco da aplicação
+  community.mysql.mysql_db:
+    name: "{{ mariadb_app_banco }}"
+    state: present
+    login_unix_socket: /run/mysqld/mysqld.sock
+
+- name: Usuário da aplicação (só a partir da rede do lab, só no banco dela)
+  community.mysql.mysql_user:
+    name: "{{ mariadb_app_usuario }}"
+    host: "172.30.0.%"
+    password: "{{ mariadb_app_senha }}"
+    priv: "{{ mariadb_app_banco }}.*:SELECT,INSERT,UPDATE,DELETE"
+    login_unix_socket: /run/mysqld/mysqld.sock
+  no_log: true
+
+- name: Sem usuários anônimos nem banco de teste (o que o mysql_secure_installation faz)
+  community.mysql.mysql_user:
+    name: ""
+    host_all: true
+    state: absent
+    login_unix_socket: /run/mysqld/mysqld.sock
+
+- name: Remover o banco test
+  community.mysql.mysql_db:
+    name: test
+    state: absent
+    login_unix_socket: /run/mysqld/mysqld.sock

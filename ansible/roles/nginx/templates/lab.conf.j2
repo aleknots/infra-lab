@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+server_tokens off;
+
+# Uma linha JSON por requisição: pronto para Loki/Graylog/CloudWatch.
+# upstream_response_time mostra se a lentidão é do Nginx ou do backend.
+log_format json escape=json '{"hora":"$time_iso8601","cliente":"$remote_addr",'
+  '"host":"$host","metodo":"$request_method","caminho":"$request_uri","status":$status,'
+  '"bytes":$body_bytes_sent,"tempo":$request_time,"upstream":"$upstream_addr",'
+  '"tempo_upstream":"$upstream_response_time","agente":"$http_user_agent"}';
+
+# Limite de requisições por IP de origem: protege o backend de um cliente "fominha"
+# (ou de um ataque simples). Acima do limite, o Nginx responde 429 sem incomodar a aplicação.
+limit_req_zone $binary_remote_addr zone=por_ip:10m rate={{ nginx_limite_por_segundo }}r/s;
+limit_req_status 429;
+
+map $http_upgrade $connection_upgrade {
+  default upgrade;
+  ''      close;
+}

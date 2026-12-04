@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app-stack1
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: {{ lab_repo_git }}
+    targetRevision: {{ argocd_app_revisao }}
+    path: {{ argocd_app_caminho }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,16 @@
+---
+# jenkins_admin_senha: vem do cofre (group_vars/all.yml)
+jenkins_url: http://localhost:8092/
+# Heap pequeno de propósito: a VM tem 1,5 GB. Rightsizing também vale para a JVM.
+jenkins_java_opts: "-Djava.awt.headless=true -Djenkins.install.runSetupWizard=false -Xms256m -Xmx512m"
+jenkins_plugin_manager_versao: 2.17.0
+jenkins_plugin_manager_url: >-
+  https://github.com/jenkinsci/plugin-installation-manager-tool/releases/download/{{ jenkins_plugin_manager_versao
+  }}/jenkins-plugin-manager-{{ jenkins_plugin_manager_versao }}.jar
+# Só o necessário. Cada plugin a mais é memória, tempo de boot e CVE para acompanhar.
+jenkins_plugins:
+  - configuration-as-code
+  - job-dsl
+  - workflow-aggregator
+  - git
+  - timestamper

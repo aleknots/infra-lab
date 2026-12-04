@@ -1,0 +1,50 @@
+---
+# Base de toda VM: CA da empresa (se houver), proxy do apt, pacotes e fuso horário.
+- name: CA da empresa no repositório de certificados
+  ansible.builtin.copy:
+    src: "{{ lab_ca_corp }}"
+    dest: /usr/local/share/ca-certificates/lab-ca-corp.crt
+    mode: "0644"
+  when: lab_ca_corp | length > 0
+  notify: Atualizar CAs
+
+- name: Proxy do apt
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/95proxy
+    mode: "0644"
+    content: |
+      Acquire::http::Proxy "{{ lab_proxy }}";
+      Acquire::https::Proxy "{{ lab_proxy }}";
+  when: lab_proxy | length > 0
+
+- name: Sem proxy no apt (fora da rede da empresa)
+  ansible.builtin.file:
+    path: /etc/apt/apt.conf.d/95proxy
+    state: absent
+  when: lab_proxy | length == 0
+
+- name: Aplicar as CAs antes de baixar pacotes por HTTPS
+  ansible.builtin.meta: flush_handlers
+
+- name: Pacotes básicos
+  ansible.builtin.apt:
+    # python3-debian: usado pelo módulo deb822_repository (repositórios do MongoDB e do Jenkins)
+    name: [tzdata, ca-certificates, curl, gnupg, unzip, python3-apt, python3-debian]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# O módulo community.general.timezone chama o timedatectl, que precisa do systemd-timedated
+# e pesa demais na VM de 128 MB. O fuso é só um link simbólico: fazemos direto.
+- name: Fuso horário
+  ansible.builtin.file:
+    src: "/usr/share/zoneinfo/{{ lab_fuso }}"
+    dest: /etc/localtime
+    state: link
+    force: true
+
+- name: Nome do fuso (lido por alguns programas)
+  ansible.builtin.copy:
+    dest: /etc/timezone
+    content: "{{ lab_fuso }}\n"
+    mode: "0644"

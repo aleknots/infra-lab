@@ -1,0 +1,90 @@
+---
+# Deploy da app-php: cada versão numa pasta, "atual" é um link para a ativa.
+# Trocar o link é atômico (sem meio-deploy) e voltar é só apontar para a anterior.
+#   ansible-playbook -i apps/app-php/deploy/inventario.ini apps/app-php/deploy/deploy.yml -e app_versao=teste
+- name: Deploy da app-php
+  hosts: web
+  gather_facts: false
+  vars:
+    app_versao: "{{ lookup('ansible.builtin.env', 'VERSAO') | default('manual', true) }}"
+    app_raiz: /var/www/app-php
+    app_manter: 3   # quantas versões guardar para rollback (o resto é apagado)
+  tasks:
+    - name: Versão anterior (para o rollback)
+      ansible.builtin.stat:
+        path: "{{ app_raiz }}/atual"
+      register: anterior
+
+    - name: Copiar o código da versão - {{ app_versao }}
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../src/"
+        dest: "{{ app_raiz }}/releases/{{ app_versao }}/"
+        mode: "0644"
+
+    - name: Gravar o número da versão (aparece no rodapé)
+      ansible.builtin.copy:
+        dest: "{{ app_raiz }}/releases/{{ app_versao }}/VERSAO"
+        content: "{{ app_versao }}\n"
+        mode: "0644"
+
+    - name: Ativar e conferir
+      block:
+        - name: Apontar "atual" para a versão nova (troca atômica)
+          ansible.builtin.file:
+            src: "releases/{{ app_versao }}"
+            dest: "{{ app_raiz }}/atual"
+            state: link
+            force: true
+
+        # Sem isso, o realpath cache do PHP continua servindo a versão antiga por ~2 minutos
+        # (e o healthcheck abaixo passaria testando a versão ERRADA).
+        - name: Reload do Apache (graceful, sem derrubar conexões)
+          ansible.builtin.command: sudo -n /usr/bin/systemctl reload apache2  # noqa: command-instead-of-module
+          changed_when: true
+
+        - name: Healthcheck local
+          ansible.builtin.uri:
+            url: http://127.0.0.1/healthz.php
+            status_code: 200
+          register: saude
+          retries: 5
+          delay: 2
+          until: saude.status == 200
+
+        - name: Conferir que a versão no ar é a nova
+          ansible.builtin.uri:
+            url: http://127.0.0.1/VERSAO
+            return_content: true
+          register: no_ar
+          failed_when: no_ar.content | trim != app_versao
+      rescue:
+        - name: Rollback para a versão anterior
+          ansible.builtin.file:
+            src: "{{ anterior.stat.lnk_target }}"
+            dest: "{{ app_raiz }}/atual"
+            state: link
+            force: true
+          when: anterior.stat.islnk | default(false)
+
+        - name: Reload do Apache com a versão anterior
+          ansible.builtin.command: sudo -n /usr/bin/systemctl reload apache2  # noqa: command-instead-of-module
+          changed_when: true
+
+        - name: Avisar o pipeline
+          ansible.builtin.fail:
+            msg: "Versão {{ app_versao }} não passou no healthcheck. Voltamos para {{ anterior.stat.lnk_target | default('nada') }}."
+
+    - name: Listar versões guardadas
+      ansible.builtin.find:
+        paths: "{{ app_raiz }}/releases"
+        file_type: directory
+        excludes: ["0-aguardando", "{{ app_versao }}"]
+      register: versoes
+
+    - name: Apagar versões antigas, guardando as mais novas - {{ app_manter }}
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ (versoes.files | sort(attribute='mtime', reverse=true))[app_manter - 1 :] }}"
+      loop_control:
+        label: "{{ item.path | basename }}"

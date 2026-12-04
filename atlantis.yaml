@@ -1,0 +1,37 @@
+# Configuração do Atlantis NO REPOSITÓRIO: quais pastas são projetos e qual workflow
+# cada uma usa. Os workflows em si ficam no servidor (terraform/01-gitea-atlantis).
+# As camadas 00 e 01 ficam de fora: são a própria plataforma (bootstrap manual).
+version: 3
+automerge: false
+# Em sequência, de propósito: o backend "pg" trava o estado com advisory locks do
+# PostgreSQL, que valem para o banco inteiro. Cada stack tem o seu schema, mas o estado
+# de cada uma é a linha id=1 da própria tabela, então a trava de uma é a mesma da outra.
+# Dois plans em paralelo colidem ("Error acquiring the state lock"). Guia: docs/06.
+parallel_plan: false
+parallel_apply: false
+
+projects:
+  - name: stack1
+    dir: terraform/10-stack1-nginx-mongodb-argocd
+    workflow: padrao
+    autoplan:
+      when_modified: ["*.tf", "../modulos/**/*.tf"]
+
+  - name: stack2
+    dir: terraform/20-stack2-apache-mariadb-jenkins
+    workflow: padrao
+    autoplan:
+      when_modified: ["*.tf", "../modulos/**/*.tf"]
+
+  # Estimativa de custo na AWS (Infracost). Plan sem conta AWS; apply bloqueado.
+  - name: custos-stack1-aws
+    dir: terraform/90-aws-custos/stack1
+    workflow: custos
+    autoplan:
+      when_modified: ["*.tf", "infracost-usage.yml"]
+
+  - name: custos-stack2-aws
+    dir: terraform/90-aws-custos/stack2
+    workflow: custos
+    autoplan:
+      when_modified: ["*.tf", "infracost-usage.yml"]

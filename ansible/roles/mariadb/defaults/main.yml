@@ -1,0 +1,2 @@
+---
+mariadb_buffer_pool: 128M

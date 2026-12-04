@@ -1,0 +1,89 @@
+---
+# MongoDB numa VM (como seria numa EC2), com autenticação ligada e dois usuários:
+# admin (administra) e app (só lê/escreve o banco da aplicação). Menor privilégio.
+- name: Chave do repositório do MongoDB
+  ansible.builtin.get_url:
+    url: "https://pgp.mongodb.com/server-{{ mongodb_versao }}.asc"
+    dest: "/etc/apt/keyrings/mongodb-{{ mongodb_versao }}.asc"
+    mode: "0644"
+  environment: "{{ lab_env_proxy }}"
+
+- name: Repositório do MongoDB (formato deb822, o padrão novo do apt)
+  ansible.builtin.deb822_repository:
+    name: "mongodb-org-{{ mongodb_versao }}"
+    types: deb
+    uris: https://repo.mongodb.org/apt/ubuntu
+    suites: "{{ ansible_facts['distribution_release'] }}/mongodb-org/{{ mongodb_versao }}"
+    components: multiverse
+    architectures: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"   # Mac com Apple Silicon = arm64
+    signed_by: "/etc/apt/keyrings/mongodb-{{ mongodb_versao }}.asc"
+  register: mongodb_repo
+
+- name: Instalar o MongoDB
+  ansible.builtin.apt:
+    name: [mongodb-org, python3-venv]
+    state: present
+    update_cache: "{{ mongodb_repo is changed }}"
+
+# Os módulos community.mongodb exigem pymongo 4+, e o Ubuntu 24.04 traz o 3.x.
+# Solução limpa: um venv só para o Ansible, sem mexer no Python do sistema.
+- name: Driver pymongo 4 num venv do Ansible
+  ansible.builtin.pip:
+    name: "pymongo>=4,<5"
+    virtualenv: /opt/ansible-mongo
+    virtualenv_command: python3 -m venv
+  environment: "{{ lab_env_proxy | combine({'PIP_CERT': '/etc/ssl/certs/ca-certificates.crt'}) }}"
+
+- name: Configuração do mongod
+  ansible.builtin.template:
+    src: mongod.conf.j2
+    dest: /etc/mongod.conf
+    mode: "0644"
+  notify: Reiniciar mongod
+
+- name: Mongod ligado no boot
+  ansible.builtin.service:
+    name: mongod
+    state: started
+    enabled: true
+
+- name: Aplicar a configuração agora (antes de criar usuários)
+  ansible.builtin.meta: flush_handlers
+
+- name: Esperar o MongoDB aceitar conexões
+  ansible.builtin.wait_for:
+    port: "{{ mongodb_porta }}"
+    timeout: 60
+
+# Com autenticação ligada e nenhum usuário, o MongoDB deixa criar o PRIMEIRO usuário
+# a partir do localhost ("localhost exception"). O arquivo marca que isso já foi feito.
+- name: Criar o administrador (só na primeira vez)
+  community.mongodb.mongodb_user:
+    login_host: localhost
+    login_port: "{{ mongodb_porta }}"
+    database: admin
+    name: admin
+    password: "{{ mongodb_admin_senha }}"
+    roles: [root]
+    create_for_localhost_exception: /root/.mongodb-admin-criado
+  vars:
+    ansible_python_interpreter: /opt/ansible-mongo/bin/python
+  no_log: true
+
+- name: Usuário da aplicação (readWrite só no appdb)
+  community.mongodb.mongodb_user:
+    login_host: localhost
+    login_port: "{{ mongodb_porta }}"
+    login_user: admin
+    login_password: "{{ mongodb_admin_senha }}"
+    login_database: admin
+    database: admin
+    name: "{{ mongodb_app_usuario }}"
+    password: "{{ mongodb_app_senha }}"
+    update_password: on_create
+    roles:
+      - db: appdb
+        role: readWrite
+  vars:
+    ansible_python_interpreter: /opt/ansible-mongo/bin/python
+  no_log: true

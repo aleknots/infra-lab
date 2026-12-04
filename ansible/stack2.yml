@@ -1,0 +1,34 @@
+---
+# Stack 2: Apache + PHP (VM web) -> MariaDB (VM db); Jenkins (VM ci) faz o CI/CD da app.
+# O Ansible prepara os servidores; o deploy da aplicação é do Jenkins (apps/app-php/Jenkinsfile).
+#
+#   ansible-playbook stack2.yml
+#   ansible-playbook stack2.yml --tags jenkins
+- name: Base de todas as VMs da stack 2
+  hosts: stack2
+  become: true
+  roles:
+    - role: comum
+      tags: [comum]
+
+- name: Banco de dados
+  hosts: mariadb
+  become: true
+  roles:
+    - role: mariadb
+      tags: [mariadb]
+
+# Antes do web: gera a chave SSH do Jenkins, que o play seguinte autoriza no usuário deploy.
+- name: Servidor de CI/CD
+  hosts: ci
+  become: true
+  roles:
+    - role: jenkins
+      tags: [jenkins]
+
+- name: Servidor web
+  hosts: web
+  become: true
+  roles:
+    - role: apache_php
+      tags: [apache]

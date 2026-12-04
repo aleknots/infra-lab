@@ -1,0 +1,5 @@
+---
+# "reconfigure" relê a configuração sem derrubar as conexões abertas
+- name: Recarregar squid
+  ansible.builtin.command: squid -k reconfigure
+  changed_when: true

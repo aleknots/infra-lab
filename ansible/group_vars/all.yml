@@ -1,0 +1,53 @@
+---
+# Rede da empresa: vêm do scripts/lab.env (vazio em casa = sem proxy)
+lab_proxy: "{{ lookup('ansible.builtin.env', 'LAB_PROXY') }}"
+lab_ca_corp: "{{ lookup('ansible.builtin.env', 'LAB_CA_CORP') }}"
+lab_no_proxy: "localhost,127.0.0.1,172.30.0.0/24,10.42.0.0/16,10.43.0.0/16,.svc,.cluster.local"
+
+# Ambiente usado nas tarefas que baixam da internet (apt, get_url)
+lab_env_proxy: "{{ {'http_proxy': lab_proxy, 'https_proxy': lab_proxy, 'no_proxy': lab_no_proxy} if lab_proxy else {} }}"
+
+# Plano de IPs (definido no Terraform; repetido aqui para as configurações)
+lab_ip:
+  gitea: 172.30.0.11
+  s1_lb: 172.30.0.21
+  s1_db: 172.30.0.22
+  s1_k8s: 172.30.0.23
+  s2_web: 172.30.0.31
+  s2_db: 172.30.0.32
+  s2_ci: 172.30.0.33
+
+lab_fuso: America/Sao_Paulo
+
+# Senhas: NENHUMA aqui. O Terraform gera e guarda no cofre (OpenBao); o Ansible lê na hora de usar,
+# com um token que só tem permissão de LEITURA (scripts/ambiente.sh exporta).
+# As variáveis abaixo só guardam o "endereço" do segredo; o lookup roda quando a tarefa usa a variável.
+lab_cofre_url: "{{ lookup('ansible.builtin.env', 'VAULT_ADDR') }}"
+lab_cofre_token: "{{ lookup('ansible.builtin.env', 'LAB_COFRE_TOKEN_ANSIBLE') }}"
+lab_cofre:
+  plataforma_gitea: >-
+    {{ lookup('community.hashi_vault.vault_kv2_get', 'plataforma/gitea-admin',
+       engine_mount_point='lab', url=lab_cofre_url, token=lab_cofre_token).secret }}
+  stack1_mongodb: >-
+    {{ lookup('community.hashi_vault.vault_kv2_get', 'stack1/mongodb',
+       engine_mount_point='lab', url=lab_cofre_url, token=lab_cofre_token).secret }}
+  stack2_mariadb: >-
+    {{ lookup('community.hashi_vault.vault_kv2_get', 'stack2/mariadb',
+       engine_mount_point='lab', url=lab_cofre_url, token=lab_cofre_token).secret }}
+  stack2_jenkins: >-
+    {{ lookup('community.hashi_vault.vault_kv2_get', 'stack2/jenkins',
+       engine_mount_point='lab', url=lab_cofre_url, token=lab_cofre_token).secret }}
+
+lab_gitea_usuario: "{{ lab_cofre.plataforma_gitea.usuario }}"
+lab_gitea_senha: "{{ lab_cofre.plataforma_gitea.senha }}"
+lab_repo_git: "http://{{ lab_ip.gitea }}:3000/lab/infra-lab.git"
+
+mongodb_admin_senha: "{{ lab_cofre.stack1_mongodb.admin_senha }}"
+mongodb_app_usuario: "{{ lab_cofre.stack1_mongodb.app_usuario }}"
+mongodb_app_senha: "{{ lab_cofre.stack1_mongodb.app_senha }}"
+
+mariadb_app_usuario: "{{ lab_cofre.stack2_mariadb.app_usuario }}"
+mariadb_app_senha: "{{ lab_cofre.stack2_mariadb.app_senha }}"
+mariadb_app_banco: appdb
+
+jenkins_admin_senha: "{{ lab_cofre.stack2_jenkins.admin_senha }}"

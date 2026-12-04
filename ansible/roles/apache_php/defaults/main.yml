@@ -1,0 +1,6 @@
+---
+php_versao: "8.3"   # o PHP do Ubuntu 24.04
+app_php_raiz: /var/www/app-php
+app_php_dominio: app.stack2.localhost
+# Usuário que o Jenkins usa para publicar (sem sudo: só é dono da pasta da aplicação)
+app_php_usuario_deploy: deploy

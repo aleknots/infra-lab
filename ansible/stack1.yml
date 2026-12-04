@@ -1,0 +1,41 @@
+---
+# Stack 1: Nginx (VM lb) -> k3s + Argo CD (VM k8s) -> MongoDB (VM db)
+# As VMs foram criadas pelo Terraform via Atlantis; o inventário vem do estado (inventarios/terraform.py).
+#
+#   ansible-playbook stack1.yml                 instala/atualiza tudo
+#   ansible-playbook stack1.yml --tags nginx    só uma parte
+#   ansible-playbook stack1.yml --check --diff  mostra o que MUDARIA, sem mudar
+- name: Base de todas as VMs da stack 1
+  hosts: stack1
+  become: true
+  roles:
+    - role: comum
+      tags: [comum]
+
+- name: Banco de dados
+  hosts: mongodb
+  become: true
+  roles:
+    - role: mongodb
+      tags: [mongodb]
+
+- name: Kubernetes e GitOps
+  hosts: k8s
+  become: true
+  roles:
+    - role: k3s
+      tags: [k3s]
+    - role: argocd
+      tags: [argocd]
+
+# A VM lb faz os dois papéis de proxy (docs/07-proxy-e-proxy-reverso.md):
+#   Nginx = proxy REVERSO (de fora para dentro: protege e distribui para os servidores)
+#   Squid = proxy de SAÍDA (de dentro para fora: controla aonde os servidores podem ir)
+- name: Proxies na frente e na saída
+  hosts: lb
+  become: true
+  roles:
+    - role: nginx
+      tags: [nginx, proxy]
+    - role: squid
+      tags: [squid, proxy]

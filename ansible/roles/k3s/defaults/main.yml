@@ -1,0 +1,12 @@
+---
+k3s_versao: v1.35.9+k3s1
+k3s_url_base: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_versao | urlencode }}"
+# amd64 (PC/WSL/Mac Intel) ou arm64 (Mac com Apple Silicon): o release publica um binário para cada
+k3s_arquitetura: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"
+k3s_binario: "{{ 'k3s' if k3s_arquitetura == 'amd64' else 'k3s-' ~ k3s_arquitetura }}"
+# Eficiência: sem Traefik (o Nginx da VM lb faz esse papel) e sem metrics-server.
+# --snapshotter native: o overlayfs não funciona dentro da "VM" (que é um container).
+k3s_argumentos: >-
+  --disable traefik --disable metrics-server
+  --snapshotter native --write-kubeconfig-mode 644
+  --node-name {{ inventory_hostname }}

@@ -1,0 +1,46 @@
+# {{ ansible_managed }}
+# Jenkins Configuration as Code: tudo o que normalmente se clica em "Gerenciar Jenkins".
+jenkins:
+  systemMessage: "infra-lab stack 2 - configurado pelo Ansible (JCasC). Mudanças na tela serão perdidas."
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "{{ jenkins_admin_senha }}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+unclassified:
+  location:
+    url: "{{ jenkins_url }}"
+
+# O job é criado aqui (Job DSL). O pipeline em si mora no Git: apps/app-php/Jenkinsfile.
+jobs:
+  - script: |
+      pipelineJob('app-php') {
+        description('Lint, testes e deploy da app-php na VM s2-web (via Ansible).')
+        properties {
+          pipelineTriggers {
+            triggers {
+              // olha o Git a cada ~2 min. Em produção: webhook do Gitea (sem polling).
+              pollSCM { scmpoll_spec('H/2 * * * *') }
+            }
+          }
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('{{ lab_repo_git }}') }
+                branch('*/main')
+              }
+            }
+            scriptPath('apps/app-php/Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }

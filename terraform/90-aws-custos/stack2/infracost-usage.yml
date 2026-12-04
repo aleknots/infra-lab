@@ -1,0 +1,17 @@
+version: 0.1
+resource_usage:
+  aws_instance.web:
+    monthly_hrs: 730
+  # Exercício: o Jenkins de DEV ligado só no horário comercial (~220 h/mês)
+  aws_instance.jenkins:
+    monthly_hrs: 730
+  aws_db_instance.mariadb:
+    additional_backup_storage_gb: 100
+  aws_s3_bucket.artefatos:
+    standard:
+      storage_gb: 500
+      monthly_tier_1_requests: 20000
+      monthly_tier_2_requests: 100000
+  aws_cloudwatch_log_group.apps:
+    storage_gb: 100
+    monthly_data_ingested_gb: 20

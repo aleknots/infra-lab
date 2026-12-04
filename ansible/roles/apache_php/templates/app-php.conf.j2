@@ -1,0 +1,24 @@
+# {{ ansible_managed }}
+<VirtualHost *:80>
+    ServerName {{ app_php_dominio }}
+    DocumentRoot {{ app_php_raiz }}/atual
+
+    <Directory {{ app_php_raiz }}>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+
+    # Configuração da aplicação (o PHP lê em $_SERVER). Em produção: cofre de segredos.
+    SetEnv AMBIENTE "LAB-STACK2"
+    SetEnv DB_HOST "{{ lab_ip.s2_db }}"
+    SetEnv DB_NOME "{{ mariadb_app_banco }}"
+    SetEnv DB_USUARIO "{{ mariadb_app_usuario }}"
+    SetEnv DB_SENHA "{{ mariadb_app_senha }}"
+    SetEnv APP_LOG "/var/log/app-php/app.log"
+
+    # Log de acesso com o tempo de resposta (%D, em microssegundos)
+    LogFormat "%h %t \"%r\" %>s %b %Dus \"%{User-Agent}i\"" lab
+    CustomLog ${APACHE_LOG_DIR}/app-php-acesso.log lab
+    ErrorLog ${APACHE_LOG_DIR}/app-php-erro.log
+</VirtualHost>

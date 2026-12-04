@@ -1,0 +1,48 @@
+// Pipeline da app-php (job criado pelo JCasC do Jenkins, ansible/roles/jenkins).
+// Lint -> testes -> deploy com Ansible na VM s2-web -> smoke test pela "porta da frente".
+pipeline {
+  agent any
+  options {
+    timestamps()
+    disableConcurrentBuilds()          // dois deploys ao mesmo tempo = estado imprevisível
+    buildDiscarder(logRotator(numToKeepStr: '15'))  // eficiência: não guardar build eternamente
+    timeout(time: 10, unit: 'MINUTES')
+  }
+  environment {
+    ANSIBLE_HOST_KEY_CHECKING = 'False'
+    ANSIBLE_FORCE_COLOR = 'false'
+  }
+  stages {
+    stage('Lint') {
+      steps {
+        sh 'for f in apps/app-php/src/*.php apps/app-php/testes/*.php; do php -l "$f"; done'
+      }
+    }
+    stage('Testes') {
+      steps {
+        sh 'php apps/app-php/testes/testar.php'
+      }
+    }
+    stage('Deploy') {
+      steps {
+        script {
+          env.VERSAO = "${env.BUILD_NUMBER}-${env.GIT_COMMIT.take(7)}"
+        }
+        sh 'ansible-playbook -i apps/app-php/deploy/inventario.ini apps/app-php/deploy/deploy.yml'
+      }
+    }
+    stage('Smoke test') {
+      steps {
+        // Pela rede, como o usuário: a página tem que responder 200 e mostrar a versão nova.
+        sh '''
+          curl -fsS http://172.30.0.31/healthz.php
+          curl -fsS http://172.30.0.31/ | grep -q "$VERSAO"
+          echo "versão $VERSAO no ar"
+        '''
+      }
+    }
+  }
+  post {
+    failure { echo 'Falhou. Se foi no deploy, o playbook já voltou para a versão anterior.' }
+  }
+}

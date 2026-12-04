@@ -1,0 +1,19 @@
+# Uso estimado: o que o Terraform não sabe (horas ligadas, GB trafegados, GB de log).
+# Sem este arquivo, o Infracost mostra só o custo fixo e marca o resto como "depende do uso".
+version: 0.1
+resource_usage:
+  # Ligadas 24x7 = 730 h/mês. Exercício: em DEV, um agendador (Instance Scheduler,
+  # Lambda, ou um job do Rundeck/Jenkins) liga só no horário comercial: ~220 h/mês.
+  aws_instance.lb:
+    monthly_hrs: 730
+  aws_instance.k8s:
+    monthly_hrs: 730
+  aws_instance.mongodb:
+    monthly_hrs: 730
+  aws_nat_gateway.lab[0]:
+    monthly_data_processed_gb: 200
+  aws_nat_gateway.lab[1]:
+    monthly_data_processed_gb: 200
+  aws_cloudwatch_log_group.apps:
+    storage_gb: 150
+    monthly_data_ingested_gb: 30

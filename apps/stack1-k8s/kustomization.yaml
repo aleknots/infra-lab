@@ -1,0 +1,18 @@
+# O que o Argo CD aplica no k3s da stack 1 (Application app-stack1).
+# Mudou algo aqui, fez merge na main do Gitea -> em até 60 s o Argo CD sincroniza.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: app
+resources:
+  - deployment.yaml
+  - service.yaml
+configMapGenerator:
+  - name: app-config
+    literals:
+      - APP_NOME=app-stack1
+      - AMBIENTE=LAB-STACK1
+      - BANCO=mongodb
+      - DB_HOST=172.30.0.22   # VM s1-db, fora do cluster
+      - DB_PORTA=27017
+# A senha do banco NÃO está aqui: o Secret "app-db" é criado pelo Ansible com a senha
+# lida do cofre (ansible/roles/argocd). O Deployment só referencia o nome.

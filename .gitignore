@@ -1,0 +1,25 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+# .terraform.lock.hcl é versionado (trava as versões dos providers)
+
+# Configuração local e segredos
+scripts/lab.env
+*.pem
+*.key
+
+# Binário baixado pelo 00-pre-requisitos.sh
+imagens/atlantis/infracost
+
+# Infracost
+.infracost/
+infracost-*.json
+
+# Ansible / Python
+*.retry
+__pycache__/
+.ansible/

@@ -1,0 +1,139 @@
+---
+# Apache + PHP. O Ansible prepara o servidor; quem publica a aplicação é o Jenkins
+# (apps/app-php/deploy/deploy.yml), com um usuário próprio e sem sudo.
+- name: Instalar Apache, PHP e a extensão do MySQL/MariaDB
+  ansible.builtin.apt:
+    name: [apache2, "libapache2-mod-php{{ php_versao }}", "php{{ php_versao }}-mysql"]
+    state: present
+
+# O nome começa com "zz-" de propósito: o Apache lê conf-enabled/ em ordem alfabética,
+# e o security.conf do Ubuntu (ServerTokens OS) sobrescreveria um arquivo lido antes dele.
+- name: Endurecimento do Apache (sem versão, sem assinatura, sem TRACE)
+  ansible.builtin.copy:
+    dest: /etc/apache2/conf-available/zz-seguranca-lab.conf
+    mode: "0644"
+    content: |
+      # Gerenciado pelo Ansible (role apache_php): mudanças manuais serão sobrescritas
+      ServerTokens Prod
+      ServerSignature Off
+      TraceEnable Off
+      Header always set X-Content-Type-Options "nosniff"
+      Header always set X-Frame-Options "DENY"
+  notify: Recarregar apache
+
+- name: Módulo headers
+  community.general.apache2_module:
+    name: headers
+    state: present
+  notify: Reiniciar apache
+
+- name: Ativar a configuração de segurança
+  ansible.builtin.command: a2enconf zz-seguranca-lab
+  args:
+    creates: /etc/apache2/conf-enabled/zz-seguranca-lab.conf
+  notify: Recarregar apache
+
+- name: PHP de produção (não mostra erro nem versão para o usuário)
+  ansible.builtin.copy:
+    dest: "/etc/php/{{ php_versao }}/apache2/conf.d/99-lab.ini"
+    mode: "0644"
+    content: |
+      ; Gerenciado pelo Ansible (role apache_php): mudanças manuais serão sobrescritas
+      expose_php = Off
+      display_errors = Off
+      log_errors = On
+      error_log = /var/log/app-php/php-erros.log
+  notify: Reiniciar apache
+
+- name: Usuário de deploy (o Jenkins entra com ele)
+  ansible.builtin.user:
+    name: "{{ app_php_usuario_deploy }}"
+    shell: /bin/bash
+    create_home: true
+
+# O PHP guarda em cache o caminho real dos arquivos (realpath cache, ~2 min): depois de trocar
+# o link "atual", o Apache continuaria servindo a versão antiga. O reload "graceful" limpa o
+# cache sem derrubar requisições em andamento. O deploy pode rodar ESSE comando e nada mais.
+- name: Sudo do usuário deploy (só o reload do Apache)
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/deploy-apache
+    content: "{{ app_php_usuario_deploy }} ALL=(root) NOPASSWD: /usr/bin/systemctl reload apache2\n"
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Chave pública do Jenkins autorizada no usuário de deploy
+  ansible.posix.authorized_key:
+    user: "{{ app_php_usuario_deploy }}"
+    key: "{{ hostvars[item].jenkins_chave_publica }}"
+  loop: "{{ groups['ci'] | default([]) }}"
+  when: hostvars[item].jenkins_chave_publica is defined
+
+- name: Pastas da aplicação (releases/ guarda as versões; atual aponta para a ativa)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ app_php_usuario_deploy }}"
+    group: "{{ app_php_usuario_deploy }}"
+    mode: "0755"
+  loop:
+    - "{{ app_php_raiz }}"
+    - "{{ app_php_raiz }}/releases"
+    - "{{ app_php_raiz }}/releases/0-aguardando"
+
+- name: Pasta de log da aplicação (o Apache escreve)
+  ansible.builtin.file:
+    path: /var/log/app-php
+    state: directory
+    owner: www-data
+    group: adm
+    mode: "0750"
+
+- name: Página provisória até o primeiro deploy do Jenkins
+  ansible.builtin.copy:
+    dest: "{{ app_php_raiz }}/releases/0-aguardando/index.php"
+    owner: "{{ app_php_usuario_deploy }}"
+    mode: "0644"
+    content: |
+      <?php http_response_code(503); ?>
+      <!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>Em implantação</title>
+      <body style="font-family:system-ui;text-align:center;padding-top:20vh">
+      <h1>Servidor pronto. Aguardando o primeiro deploy do Jenkins.</h1></body></html>
+
+- name: Existe versão ativa?
+  ansible.builtin.stat:
+    path: "{{ app_php_raiz }}/atual"
+  register: app_php_atual
+
+# Só cria se não existir: depois disso, quem troca o link é o deploy (não brigar com ele).
+- name: Apontar "atual" para a página provisória
+  ansible.builtin.file:
+    src: releases/0-aguardando
+    dest: "{{ app_php_raiz }}/atual"
+    state: link
+    owner: "{{ app_php_usuario_deploy }}"
+  when: not app_php_atual.stat.exists
+
+- name: Site da aplicação (credenciais do banco ficam no vhost, legível só pelo root)
+  ansible.builtin.template:
+    src: app-php.conf.j2
+    dest: /etc/apache2/sites-available/app-php.conf
+    mode: "0640"
+  notify: Recarregar apache
+
+- name: Desativar o site padrão ("It works!" do Apache)
+  ansible.builtin.command: a2dissite 000-default
+  args:
+    removes: /etc/apache2/sites-enabled/000-default.conf
+  notify: Recarregar apache
+
+- name: Ativar o site da aplicação
+  ansible.builtin.command: a2ensite app-php
+  args:
+    creates: /etc/apache2/sites-enabled/app-php.conf
+  notify: Recarregar apache
+
+- name: Apache ligado no boot
+  ansible.builtin.service:
+    name: apache2
+    state: started
+    enabled: true

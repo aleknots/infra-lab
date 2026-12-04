@@ -1,0 +1,5 @@
+---
+- name: Reiniciar mongod
+  ansible.builtin.service:
+    name: mongod
+    state: restarted

@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+[mysqld]
+# Escuta na rede do lab (a VM web precisa chegar). Na nuvem: subnet privada + security group.
+bind-address = 0.0.0.0
+
+# Rightsizing: o padrão assume uma máquina dedicada. Numa VM de 512 MB:
+innodb_buffer_pool_size = {{ mariadb_buffer_pool }}
+performance_schema = OFF
+max_connections = 50
+
+# Log de consultas lentas: é aqui que se acha o gargalo antes de comprar máquina maior
+slow_query_log = 1
+long_query_time = 1
+slow_query_log_file = /var/log/mysql/lentas.log

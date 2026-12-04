@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+# A imagem é publicada no Gitea como localhost:3000/lab/app-status (visto do seu PC).
+# Dentro do k3s, "localhost:3000" seria o próprio nó; o espelho manda para o IP do Gitea.
+mirrors:
+  "localhost:3000":
+    endpoint:
+      - "http://{{ lab_ip.gitea }}:3000"
+configs:
+  "{{ lab_ip.gitea }}:3000":
+    auth:
+      username: {{ lab_gitea_usuario }}
+      password: {{ lab_gitea_senha }}

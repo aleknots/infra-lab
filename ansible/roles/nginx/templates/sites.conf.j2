@@ -1,0 +1,65 @@
+# {{ ansible_managed }}
+upstream app {
+  server {{ nginx_backend_app }} max_fails=2 fail_timeout=10s;
+  keepalive 8;
+}
+
+upstream argocd {
+  server {{ nginx_backend_argocd }};
+}
+
+# Qualquer outro nome cai aqui: não responde nada de útil (nem a página padrão).
+server {
+  listen 80 default_server;
+  server_name _;
+  access_log /var/log/nginx/acesso.json json;
+  return 404;
+}
+
+server {
+  listen 80;
+  server_name app.{{ nginx_dominio }};
+  access_log /var/log/nginx/acesso.json json;
+
+  # Erros que o PRÓPRIO Nginx gera (backend fora do ar, timeout) viram a página genérica.
+  # O 503 da aplicação (tela vermelha com código de suporte) passa direto: não há
+  # proxy_intercept_errors, então o Nginx não troca a resposta do backend.
+  error_page 502 503 504 /erro.html;
+  location = /erro.html {
+    root /var/www/erro;
+    internal;
+  }
+
+  location / {
+    limit_req zone=por_ip burst={{ nginx_limite_rajada }} nodelay;
+
+    proxy_pass http://app;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";          # reaproveita conexões com o backend (keepalive)
+    # Sem estes cabeçalhos, a aplicação acharia que TODO cliente é o IP do Nginx:
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 15s;
+    # Backend com erro de conexão/timeout? Tenta o próximo do upstream (quando houver mais de um)
+    proxy_next_upstream error timeout http_502 http_504;
+  }
+}
+
+server {
+  listen 80;
+  server_name argocd.{{ nginx_dominio }};
+  access_log /var/log/nginx/acesso.json json;
+
+  location / {
+    proxy_pass http://argocd;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 300s;
+  }
+}

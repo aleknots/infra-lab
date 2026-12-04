@@ -1,0 +1,40 @@
+# Riscos ACEITOS: o que o Trivy deve deixar de mostrar, por um tempo.
+# Aceitar não é esquecer: toda entrada tem o MOTIVO (statement) e uma DATA DE VALIDADE
+# (expired_at). Passada a data, o achado volta a aparecer e alguém decide de novo.
+# Numa empresa, cada entrada aqui é uma "exceção de risco" aprovada, e entra por PR.
+#
+# Os caminhos (paths) são relativos à raiz do repositório: rode o trivy da raiz,
+# como faz o scripts/vulnerabilidades.sh. Guia: docs/10-vulnerabilidades.md
+
+# Vulnerabilidades (CVE) aceitas. Exemplo de formato:
+#   - id: CVE-2025-69720
+#     statement: "ncurses só é usado pelo terminal; sem correção no Debian ainda."
+#     expired_at: 2027-03-01
+vulnerabilities: []
+
+# Erros de configuração aceitos
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - "imagens/vm-ubuntu/Dockerfile"
+    statement: >-
+      A "VM" do lab roda o systemd como PID 1, que precisa ser root. O usuário que o
+      Ansible usa (ansible) não é root e entra por chave SSH. Na nuvem seria uma VM de verdade.
+    expired_at: 2027-12-31
+
+  - id: DS-0002
+    paths:
+      - "imagens/atlantis/Dockerfile"
+    statement: >-
+      No lab, o Atlantis cria as VMs pelo socket do Docker, que exige root. Em produção
+      ele roda sem root e fala com a nuvem por IAM role (comentado no próprio Dockerfile).
+    expired_at: 2027-12-31
+
+  - id: AWS-0132
+    paths:
+      - "terraform/90-aws-custos/stack2/main.tf"
+    statement: >-
+      Bucket de artefatos de build, sem dado pessoal. A criptografia padrão do S3 (SSE-S3)
+      basta; chave própria no KMS custaria ~US$ 1/mês + requisições sem reduzir risco real.
+      Rever se o bucket passar a guardar dado sensível.
+    expired_at: 2027-06-30

@@ -1,0 +1,113 @@
+# Validação no GitHub: tudo o que dá para checar sem subir o laboratório.
+# (O plan de verdade é do Atlantis, dentro do lab; aqui é a "linha de defesa" do repositório público.)
+name: validar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+      - name: fmt
+        run: terraform fmt -check -recursive terraform
+      - name: validate (sem backend)
+        run: |
+          for d in terraform/00-base terraform/01-gitea-atlantis terraform/10-* terraform/20-* terraform/90-aws-custos/*; do
+            echo "== $d"
+            terraform -chdir="$d" init -backend=false -input=false -no-color >/dev/null
+            terraform -chdir="$d" validate -no-color
+          done
+
+  ansible:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: ansible-lint
+        working-directory: ansible
+        env:
+          ANSIBLE_CONFIG: ansible.cfg
+        run: |
+          pip install -r requirements.txt
+          ansible-galaxy collection install -r requirements.yml
+          ansible-lint --offline stack1.yml stack2.yml ../apps/app-php/deploy/deploy.yml
+
+  politicas:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: testes das políticas (conftest, a mesma versão do Atlantis)
+        run: |
+          v=0.70.1
+          curl -sSL "https://github.com/open-policy-agent/conftest/releases/download/v${v}/conftest_${v}_Linux_x86_64.tar.gz" | tar -xz conftest
+          ./conftest verify -p politicas --no-color
+
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -x --severity=warning scripts/*.sh
+
+  app-php:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: lint e testes (os mesmos do Jenkins)
+        run: |
+          for f in apps/app-php/src/*.php apps/app-php/testes/*.php; do php -l "$f"; done
+          php apps/app-php/testes/testar.php
+
+  app-status:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: apps/app-status/Dockerfile
+      - name: build
+        run: docker build -t app-status:ci apps/app-status
+      # Vulnerabilidades (docs/10-vulnerabilidades.md): crítica COM correção bloqueia; alta só relata.
+      - name: trivy (bloqueia crítica corrigível)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo:ro" -w /repo \
+            aquasec/trivy:0.77.0 image --quiet --exit-code 1 --severity CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore.yaml app-status:ci
+      - name: trivy (relatório de alta, não bloqueia)
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo:ro" -w /repo \
+            aquasec/trivy:0.77.0 image --quiet --exit-code 0 --severity HIGH --ignore-unfixed \
+            --ignorefile .trivyignore.yaml app-status:ci
+
+  config-seguranca:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: trivy config (Terraform, Dockerfiles, Kubernetes; riscos aceitos no .trivyignore.yaml)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo aquasec/trivy:0.77.0 config --quiet \
+            --exit-code 1 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --skip-dirs '**/.terraform' .
+
+  segredos:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml

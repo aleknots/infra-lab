@@ -1,0 +1,13 @@
+---
+# Regras desligadas DE PROPÓSITO (cada uma com o motivo):
+skip_list:
+  # Variáveis como app_php_* e mongodb_* são compartilhadas entre roles e group_vars;
+  # o prefixo pelo nome da role atrapalharia a leitura no lab.
+  - var-naming[no-role-prefix]
+  # community.mysql vira ansible.mysql em versões novas; o nome antigo continua valendo
+  # e é o que a documentação e os exemplos da internet ainda usam.
+  - fqcn[canonical]
+  # "k3s" é nome próprio e começa com minúscula.
+  - name[casing]
+exclude_paths:
+  - .ansible/

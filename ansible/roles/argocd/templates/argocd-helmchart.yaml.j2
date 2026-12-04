@@ -1,0 +1,32 @@
+# {{ ansible_managed }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argocd
+  namespace: kube-system
+spec:
+  chart: https://%{KUBERNETES_API}%/static/charts/argo-cd-{{ argocd_chart_versao }}.tgz
+  targetNamespace: argocd
+  createNamespace: true
+  valuesContent: |-
+    global:
+      domain: {{ argocd_dominio }}
+    configs:
+      params:
+        # TLS termina no Nginx (ou não existe, no lab): o Argo CD fala HTTP puro
+        server.insecure: true
+      cm:
+        # Eficiência: olha o Git a cada 60 s (padrão 180 s). Em produção, prefira webhook.
+        timeout.reconciliation: 60s
+    # Economia de memória: sem SSO (dex) e sem notificações no lab
+    dex:
+      enabled: false
+    notifications:
+      enabled: false
+    server:
+      service:
+        type: NodePort
+        nodePortHttp: {{ argocd_nodeport }}
+    redis:
+      resources:
+        limits: { memory: 128Mi }

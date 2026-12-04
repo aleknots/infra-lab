@@ -1,0 +1,65 @@
+---
+# k3s (Kubernetes leve) instalado "na mão", sem `curl https://get.k3s.io | sh`:
+# binário com versão fixa + checksum conferido + unit do systemd versionada.
+# Rodar script baixado da internet direto no shell é o tipo de coisa que auditoria reprova.
+- name: Baixar o binário do k3s (confere o sha256 publicado no release)
+  ansible.builtin.get_url:
+    url: "{{ k3s_url_base }}/{{ k3s_binario }}"
+    checksum: "sha256:{{ k3s_url_base }}/sha256sum-{{ k3s_arquitetura }}.txt"
+    dest: /usr/local/bin/k3s
+    mode: "0755"
+  environment: "{{ lab_env_proxy }}"
+  notify: Reiniciar k3s
+
+- name: Atalhos kubectl e crictl
+  ansible.builtin.file:
+    src: /usr/local/bin/k3s
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop: [kubectl, crictl, ctr]
+
+# containerd do k3s puxa imagens pelo proxy. Pelo IP: o DNS da VM não resolve o nome do proxy.
+- name: Variáveis de ambiente do k3s (proxy)
+  ansible.builtin.template:
+    src: k3s.env.j2
+    dest: /etc/default/k3s
+    mode: "0600"
+  notify: Reiniciar k3s
+
+- name: Pasta de configuração do k3s
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0755"
+
+- name: Registry do Gitea como espelho de localhost:3000
+  ansible.builtin.template:
+    src: registries.yaml.j2
+    dest: /etc/rancher/k3s/registries.yaml
+    mode: "0600"
+  notify: Reiniciar k3s
+
+- name: Unit do systemd
+  ansible.builtin.template:
+    src: k3s.service.j2
+    dest: /etc/systemd/system/k3s.service
+    mode: "0644"
+  notify: Reiniciar k3s
+
+- name: k3s ligado no boot
+  ansible.builtin.systemd_service:
+    name: k3s
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Aplicar mudanças pendentes
+  ansible.builtin.meta: flush_handlers
+
+- name: Esperar o nó ficar Ready
+  ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=10s
+  register: k3s_pronto
+  until: k3s_pronto.rc == 0
+  retries: 30
+  delay: 5
+  changed_when: false

@@ -1,0 +1,126 @@
+---
+# Jenkins "como código": plugins por lista, configuração e jobs por JCasC (casc.yaml).
+# Nada é clicado na tela. Se a VM for destruída, o playbook recria o mesmo Jenkins.
+- name: Java 21 e ferramentas que o pipeline usa (git, php para lint/testes, ansible para o deploy)
+  ansible.builtin.apt:
+    name: [openjdk-21-jre-headless, fontconfig, git, php-cli, php-mysql, ansible-core, openssh-client]
+    state: present
+
+- name: Chave do repositório do Jenkins
+  ansible.builtin.get_url:
+    url: https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
+    dest: /etc/apt/keyrings/jenkins-keyring.asc
+    mode: "0644"
+  environment: "{{ lab_env_proxy }}"
+
+- name: Repositório do Jenkins LTS
+  ansible.builtin.deb822_repository:
+    name: jenkins
+    types: deb
+    uris: https://pkg.jenkins.io/debian-stable
+    suites: binary/
+    signed_by: /etc/apt/keyrings/jenkins-keyring.asc
+  register: jenkins_repo
+
+- name: Instalar o Jenkins
+  ansible.builtin.apt:
+    name: jenkins
+    state: present
+    update_cache: "{{ jenkins_repo is changed }}"
+
+- name: Pasta de ajustes do serviço (drop-in do systemd)
+  ansible.builtin.file:
+    path: /etc/systemd/system/jenkins.service.d
+    state: directory
+    mode: "0755"
+
+- name: Ajustes do serviço (heap, sem assistente, JCasC)
+  ansible.builtin.template:
+    src: override.conf.j2
+    dest: /etc/systemd/system/jenkins.service.d/override.conf
+    mode: "0644"
+  notify: Reiniciar jenkins
+
+- name: Plugin Installation Manager (instala plugins pela linha de comando)
+  ansible.builtin.get_url:
+    url: "{{ jenkins_plugin_manager_url }}"
+    dest: /opt/jenkins-plugin-manager.jar
+    mode: "0644"
+  environment: "{{ lab_env_proxy }}"
+
+- name: Lista de plugins
+  ansible.builtin.copy:
+    dest: /var/lib/jenkins/plugins.txt
+    content: "{{ jenkins_plugins | join('\n') }}\n"
+    owner: jenkins
+    mode: "0644"
+  register: jenkins_lista
+
+- name: Plugins já instalados?
+  ansible.builtin.stat:
+    path: /var/lib/jenkins/plugins/configuration-as-code.jpi
+  register: jenkins_casc_plugin
+
+# Roda se a lista mudou OU se a instalação anterior não terminou (não dá para ser handler).
+- name: Instalar os plugins (com as dependências)
+  ansible.builtin.command: >-
+    java {{ jenkins_proxy_java }} -jar /opt/jenkins-plugin-manager.jar
+    --war /usr/share/java/jenkins.war
+    --plugin-download-directory /var/lib/jenkins/plugins
+    --plugin-file /var/lib/jenkins/plugins.txt
+  become: true
+  become_user: jenkins
+  when: jenkins_lista is changed or not jenkins_casc_plugin.stat.exists  # noqa: no-handler
+  changed_when: true
+  notify: Reiniciar jenkins
+
+- name: Configuração como código (usuário, segurança e o job do pipeline)
+  ansible.builtin.template:
+    src: casc.yaml.j2
+    dest: /var/lib/jenkins/casc.yaml
+    owner: jenkins
+    mode: "0600"
+  notify: Reiniciar jenkins
+
+- name: Pasta .ssh do Jenkins
+  ansible.builtin.file:
+    path: /var/lib/jenkins/.ssh
+    state: directory
+    owner: jenkins
+    mode: "0700"
+
+# A chave privada nasce e fica na VM do Jenkins; só a pública sai daqui.
+- name: Chave SSH própria do Jenkins (para o deploy)
+  ansible.builtin.command: ssh-keygen -t ed25519 -N "" -C jenkins@{{ inventory_hostname }} -f /var/lib/jenkins/.ssh/id_ed25519
+  args:
+    creates: /var/lib/jenkins/.ssh/id_ed25519
+  become: true
+  become_user: jenkins
+
+- name: Ler a chave pública
+  ansible.builtin.slurp:
+    src: /var/lib/jenkins/.ssh/id_ed25519.pub
+  register: jenkins_pub
+
+- name: Guardar a chave para o play da VM web (vira authorized_key do usuário deploy)
+  ansible.builtin.set_fact:
+    jenkins_chave_publica: "{{ jenkins_pub.content | b64decode | trim }}"
+
+- name: Jenkins ligado no boot
+  ansible.builtin.systemd_service:
+    name: jenkins
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Aplicar mudanças pendentes
+  ansible.builtin.meta: flush_handlers
+
+- name: Esperar o Jenkins responder
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/login
+    status_code: 200
+  register: jenkins_login
+  until: jenkins_login.status == 200
+  retries: 40
+  delay: 5

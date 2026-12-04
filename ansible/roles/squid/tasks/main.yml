@@ -1,0 +1,30 @@
+---
+# Squid como PROXY DE SAÍDA (forward proxy) do lab: os servidores pedem a ele para sair
+# para a internet, e ele decide quem pode ir aonde e registra tudo.
+# É o mesmo papel do proxy da empresa. Veja docs/07-proxy-e-proxy-reverso.md.
+- name: Instalar o Squid
+  ansible.builtin.apt:
+    name: squid
+    state: present
+
+# Antes da configuração: o "squid -k parse" abaixo lê este arquivo.
+- name: Lista de domínios liberados
+  ansible.builtin.copy:
+    dest: /etc/squid/dominios-liberados.txt
+    content: "{{ squid_dominios_liberados | join('\n') }}\n"
+    mode: "0644"
+  notify: Recarregar squid
+
+- name: Configuração do Squid (testada antes de gravar)
+  ansible.builtin.template:
+    src: squid.conf.j2
+    dest: /etc/squid/conf.d/lab.conf
+    mode: "0644"
+    validate: squid -k parse -f %s
+  notify: Recarregar squid
+
+- name: Squid ligado no boot
+  ansible.builtin.service:
+    name: squid
+    state: started
+    enabled: true

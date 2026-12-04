@@ -1,0 +1,61 @@
+# Configuração do LADO DO SERVIDOR do Atlantis (repos.yaml).
+# Os workflows e as políticas ficam aqui, e não no repositório, de propósito: quem abre
+# o PR escolhe QUAL workflow usar (atlantis.yaml), mas não inventa comandos nem afrouxa regras.
+repos:
+  - id: /.*/
+    # O repositório só escolhe o workflow; as exigências de apply são do servidor.
+    allowed_overrides: [workflow]
+    allowed_workflows: [padrao, custos]
+    # Só aplica se:
+    #   mergeable   o PR pode ser mergeado (sem conflito, checagens da main passando);
+    #   undiverged  a main não andou desde o plan (nada de aplicar código velho).
+    # E, com as políticas ligadas (ATLANTIS_ENABLE_POLICY_CHECKS), só se elas passaram
+    # ou se um dono aprovou a exceção.
+    apply_requirements: [mergeable, undiverged]
+    # Remove a branch depois do merge feito pelo Atlantis (automerge).
+    delete_source_branch_on_merge: true
+
+# Política como código (OPA/Rego, executada pelo conftest). Quando uma regra falha, o apply
+# fica bloqueado; um dono pode aprovar a exceção no PR com "atlantis approve_policies",
+# e a aprovação fica registrada no histórico do PR. Guia: docs/09-drift-e-reconciliacao.md
+policies:
+  owners:
+    users: [lab-admin]
+  policy_sets:
+    - name: vms-do-lab
+      path: /etc/atlantis/politicas
+      source: local
+
+workflows:
+  # Stacks do laboratório (provider Docker): plan, políticas e apply.
+  padrao:
+    plan:
+      steps: [init, plan]
+    policy_check:
+      steps: [show, policy_check]
+    apply:
+      steps: [apply]
+
+  # Projetos de estimativa de custo na AWS: NÃO têm conta AWS por trás.
+  # O plan roda com credenciais falsas (o provider não chama a AWS para recursos novos)
+  # e o Infracost lê o plano em JSON e calcula o custo mensal.
+  custos:
+    plan:
+      steps:
+        - env: {name: AWS_ACCESS_KEY_ID, value: lab-sem-conta}
+        - env: {name: AWS_SECRET_ACCESS_KEY, value: lab-sem-conta}
+        - init
+        - plan
+        - show
+        - run: |
+            if [ -z "$INFRACOST_API_KEY" ]; then
+              echo "Infracost sem chave: defina INFRACOST_API_KEY em scripts/lab.env e recrie o Atlantis."
+            else
+              infracost breakdown --path "$SHOWFILE" --usage-file infracost-usage.yml \
+                --format table --no-color --log-level warn
+            fi
+    policy_check:
+      steps: [show, policy_check]
+    apply:
+      steps:
+        - run: echo "Projeto só de estimativa de custo. Não há conta AWS para aplicar." && exit 1

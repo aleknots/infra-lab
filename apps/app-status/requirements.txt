@@ -1,0 +1,4 @@
+psycopg[binary]==3.2.3
+# [rsa] instala o "cryptography", exigido pela autenticação padrão do MySQL 8 (caching_sha2_password)
+PyMySQL[rsa]==1.1.1
+pymongo==4.10.1

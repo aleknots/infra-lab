@@ -1,0 +1,13 @@
+---
+squid_porta: 3128
+# Quem pode usar o proxy (a rede do lab)
+squid_redes_permitidas: ["172.30.0.0/24"]
+# Lista de destinos liberados ("allowlist"). Tudo o que não está aqui é negado.
+# É o que a segurança de uma empresa faz com o proxy de saída dos servidores.
+squid_dominios_liberados:
+  - .ubuntu.com
+  - .github.com
+  - .githubusercontent.com
+  - .mongodb.org
+  - .jenkins.io
+  - example.com

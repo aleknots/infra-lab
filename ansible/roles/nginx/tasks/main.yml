@@ -1,0 +1,51 @@
+---
+# Nginx como balanceador/reverse proxy na frente do k3s (papel de um ALB/Ingress externo).
+- name: Instalar o Nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+
+- name: Tirar o site padrão ("Welcome to nginx" entrega a versão e que é um Nginx)
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Recarregar nginx
+
+- name: Configuração global (log em JSON, sem versão no cabeçalho)
+  ansible.builtin.template:
+    src: lab.conf.j2
+    dest: /etc/nginx/conf.d/lab.conf
+    mode: "0644"
+  notify: Recarregar nginx
+
+- name: Pasta da página de erro
+  ansible.builtin.file:
+    path: /var/www/erro
+    state: directory
+    mode: "0755"
+
+- name: Página de erro genérica (o usuário não vê "502 Bad Gateway nginx")
+  ansible.builtin.copy:
+    src: erro.html
+    dest: /var/www/erro/erro.html
+    mode: "0644"
+
+- name: Sites (app e Argo CD)
+  ansible.builtin.template:
+    src: sites.conf.j2
+    dest: /etc/nginx/sites-available/lab.conf
+    mode: "0644"
+  notify: Recarregar nginx
+
+- name: Habilitar os sites
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/lab.conf
+    dest: /etc/nginx/sites-enabled/lab.conf
+    state: link
+  notify: Recarregar nginx
+
+- name: Nginx ligado no boot
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true

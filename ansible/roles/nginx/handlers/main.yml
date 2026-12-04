@@ -1,0 +1,5 @@
+---
+# Testa antes de recarregar: config quebrada NÃO derruba o Nginx que está no ar.
+- name: Recarregar nginx
+  ansible.builtin.shell: nginx -t && systemctl reload nginx
+  changed_when: true

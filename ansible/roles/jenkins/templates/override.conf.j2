@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+[Service]
+Environment="JAVA_OPTS={{ jenkins_java_opts }}"
+Environment="CASC_JENKINS_CONFIG=/var/lib/jenkins/casc.yaml"
+Environment="JENKINS_PORT=8080"
+TimeoutStartSec=600

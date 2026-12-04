@@ -1,0 +1,7 @@
+---
+# Java não lê http_proxy: precisa de -Dhttps.proxyHost/-Dhttps.proxyPort
+jenkins_proxy_partes: "{{ lab_proxy | urlsplit if lab_proxy else {} }}"
+jenkins_proxy_java: >-
+  {{ ('-Dhttp.proxyHost=' ~ jenkins_proxy_partes.hostname ~ ' -Dhttp.proxyPort=' ~ jenkins_proxy_partes.port
+      ~ ' -Dhttps.proxyHost=' ~ jenkins_proxy_partes.hostname ~ ' -Dhttps.proxyPort=' ~ jenkins_proxy_partes.port)
+     if lab_proxy else '' }}
